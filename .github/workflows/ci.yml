@@ -38,8 +38,19 @@ jobs:
       - run: pip install pytest build123d cadquery -e ./kernel
       - run: pytest tests/ -v
 
-  # Workbench tests headless inside FreeCAD (BREP import, ScriptObject).
-  # TODO(phase 1): add tests/freecad/ and run them via FreeCADCmd, e.g.:
-  #   container: ghcr.io/freecad/freecad:1.1
-  #   run: FreeCADCmd -t tests/freecad/run_all.py
-  # Kept as a stub so the matrix shape is visible from day one.
+  # Full end-to-end, headless inside real FreeCAD: script -> kernel (venv
+  # provisioned for real) -> BREP -> parametric object -> recompute paths.
+  freecad-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: fc
+          create-args: >-
+            -c conda-forge
+            freecad=1.0
+            python=3.11
+      - run: micromamba run -n fc bash tests/freecad/run_e2e.sh
+        timeout-minutes: 20
