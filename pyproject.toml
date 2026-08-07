@@ -13,3 +13,8 @@ ignore = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# tests/freecad/ holds scripts for FreeCAD's own interpreter (they import
+# FreeCAD at module scope), not pytest modules. Run them via
+# tests/freecad/run_e2e.sh; keep plain pytest out so collection cannot fail
+# on a missing FreeCAD.
+norecursedirs = ["tests/freecad"]
