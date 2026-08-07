@@ -15,7 +15,9 @@ is a GUI-only convenience on top of exactly this path.
 
 Prints one PASS/FAIL line per check and a final "E2E RESULT: PASS|FAIL"
 marker (run_e2e.sh greps for it — freecadcmd does not reliably propagate
-exit codes across versions).
+exit codes across versions). Set FC_CODE_E2E_LOG to also write those lines
+to a file, which is how run_e2e.sh reads the result: freecadcmd's stdout is
+discarded outright by some builds when it is not a tty.
 """
 
 import os
@@ -39,14 +41,32 @@ _pkg_dir = os.path.join(ADDON, "freecad")
 if _pkg_dir in freecad.__path__:
     freecad.__path__.remove(_pkg_dir)
 freecad.__path__.insert(0, _pkg_dir)
-print(f"[e2e] addon package resolved from: {freecad.__path__[0]}")
 
 _failures = []
+
+# freecadcmd's stdout is not dependable when it is not a tty: the
+# conda-forge Linux build drops it wholesale — banner, prints and all — so a
+# run that passed looks identical to one that never started. Mirror every
+# line into FC_CODE_E2E_LOG when it is set (run_e2e.sh does) and let that
+# file, not stdout, be what decides the result. Line-buffered so a crash
+# still leaves everything printed so far.
+_log_file = None
+if os.environ.get("FC_CODE_E2E_LOG"):
+    _log_file = open(os.environ["FC_CODE_E2E_LOG"], "w", encoding="utf-8", buffering=1)
+
+
+def emit(line: str) -> None:
+    print(line)
+    if _log_file is not None:
+        _log_file.write(line + "\n")
+
+
+emit(f"[e2e] addon package resolved from: {freecad.__path__[0]}")
 
 
 def check(name: str, cond: bool, detail: str = "") -> None:
     status = "PASS" if cond else "FAIL"
-    print(f"[e2e] {status}: {name}" + (f"  ({detail})" if detail else ""))
+    emit(f"[e2e] {status}: {name}" + (f"  ({detail})" if detail else ""))
     if not cond:
         _failures.append(name)
 
@@ -99,7 +119,7 @@ def main() -> None:
 
     # 5. A broken script must not crash FreeCAD or destroy the last good
     #    shape — the error is reported and the object keeps its geometry.
-    print("[e2e] NOTE: the recompute error below is intentional (check 5)")
+    emit("[e2e] NOTE: the recompute error below is intentional (check 5)")
     with open(script, "w", encoding="utf-8") as f:
         f.write("raise RuntimeError('intentional e2e failure')\n")
     obj.touch()
@@ -237,5 +257,5 @@ except Exception as exc:  # infrastructure failure, not a check failure
     traceback.print_exc()
     _failures.append(f"unhandled exception: {exc}")
 
-print(f"E2E RESULT: {'FAIL' if _failures else 'PASS'}"
-      + (f"  failed: {_failures}" if _failures else ""))
+emit(f"E2E RESULT: {'FAIL' if _failures else 'PASS'}"
+     + (f"  failed: {_failures}" if _failures else ""))
