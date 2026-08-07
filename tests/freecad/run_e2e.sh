@@ -33,8 +33,11 @@ echo "using: $FCCMD"
 LOG="$(mktemp -t fc_code_e2e_log.XXXXXX)"
 VERDICT="$(mktemp -t fc_code_e2e_verdict.XXXXXX)"
 trap 'rm -f "$LOG" "$VERDICT"' EXIT
+# FreeCAD's progress indicator writes carriage returns, which overwrite our
+# result lines in log viewers that honour them (GitHub Actions does) — the
+# lines are in the stream but unreadable. Fold CR to LF so nothing can hide.
 (cd "$ROOT" && FC_CODE_ADDON_DIR="$ROOT" FC_CODE_E2E_LOG="$VERDICT" PYTHONUNBUFFERED=1 \
-    "$FCCMD" tests/freecad/e2e_test.py 2>&1) | tee "$LOG"
+    "$FCCMD" tests/freecad/e2e_test.py 2>&1) | tr '\r' '\n' | tee "$LOG"
 fc_status=${PIPESTATUS[0]}
 
 echo "freecadcmd exit status: $fc_status"
@@ -42,14 +45,14 @@ if [ "$fc_status" -ge 128 ]; then
   echo "freecadcmd died on signal $((fc_status - 128)) — output above may be truncated" >&2
 fi
 
-# The conda-forge Linux build discards freecadcmd's stdout when it is not a
-# tty (banner included), so on that build the run above prints no results at
-# all. Surface them from the file the test wrote — but only when the stream
-# did not already carry them, or a working build prints everything twice.
-if ! grep -q "E2E RESULT" "$LOG"; then
-  echo "--- stdout carried no results; recovered from FC_CODE_E2E_LOG ---"
-  cat "$VERDICT"
-fi
+# Report both sources unconditionally. Duplicated output beats a failure you
+# cannot read, and printing the verdict's line count is what distinguishes
+# "the test said FAIL" from "the test never wrote its verdict".
+echo "--- verdict file: $(wc -l < "$VERDICT" | tr -d ' ') line(s) ---"
+cat "$VERDICT"
+echo "--- marker lines in the stream ---"
+grep -a "E2E RESULT" "$LOG" || echo "(none)"
 
-# freecadcmd exit codes are unreliable across versions; trust the marker.
-grep -q "E2E RESULT: PASS" "$VERDICT"
+# freecadcmd exit codes are unreliable across versions; trust the marker,
+# from whichever source carried it.
+grep -q "E2E RESULT: PASS" "$VERDICT" || grep -q "E2E RESULT: PASS" "$LOG"
