@@ -124,9 +124,47 @@ class KernelManager:
         requirements = [r.strip() for r in preferences.package_pins().splitlines() if r.strip()]
         kernel_src = os.path.join(_addon_root(), "kernel")
         subprocess.run([*pip_prefix, "-e", kernel_src, *requirements], check=True, env=clean)
+        self._prefer_vtk_ocp(python, clean, uv)
         with open(self._sentinel(), "w", encoding="utf-8") as f:
             f.write("ok\n")
         _log("kernel environment ready.")
+
+    def _prefer_vtk_ocp(self, python: str, clean: dict, uv: str | None) -> None:
+        """Put the VTK-enabled OCP back when both variants land in the env.
+
+        build123d requires cadquery-ocp-novtk, cadquery requires the
+        VTK-enabled cadquery-ocp, and both wheels ship the same
+        OCP/OCP.<abi>.so — so whichever the installer writes last decides
+        what is importable. When novtk wins, `import cadquery` fails inside
+        OCP.IVtkOCC (whose shim swallows the error and prints "VTK not
+        installed"). build123d is happy with the VTK build, it being a
+        superset, so reinstall that one last.
+
+        novtk is deliberately left installed: its RECORD lists the very
+        files this restores, so uninstalling it would delete them again.
+        """
+        probe = [python, "-c", "import cadquery"]
+        first = subprocess.run(probe, env=clean, capture_output=True, text=True)
+        if first.returncode == 0 or "IVtkOCC" not in first.stderr:
+            return  # cadquery absent, or failing for an unrelated reason
+        version = subprocess.run(
+            [python, "-c", "import importlib.metadata as m; print(m.version('cadquery-ocp'))"],
+            env=clean, capture_output=True, text=True,
+        ).stdout.strip()
+        if not version:
+            _log("cadquery cannot import and cadquery-ocp is not installed; leaving as is.")
+            return
+        _log(f"reinstalling cadquery-ocp=={version} so its VTK bindings win over novtk…")
+        if uv:
+            cmd = [uv, "pip", "install", "--python", python,
+                   "--reinstall-package", "cadquery-ocp", f"cadquery-ocp=={version}"]
+        else:
+            cmd = [python, "-m", "pip", "install", "--force-reinstall", "--no-deps",
+                   f"cadquery-ocp=={version}"]
+        subprocess.run(cmd, check=True, env=clean)
+        again = subprocess.run(probe, env=clean, capture_output=True, text=True)
+        if again.returncode:
+            _log("cadquery still fails to import:\n" + again.stderr.strip())
 
     # -- process lifecycle ---------------------------------------------------
 
