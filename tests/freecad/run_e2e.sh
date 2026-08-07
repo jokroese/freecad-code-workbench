@@ -25,8 +25,21 @@ if [ -z "$FCCMD" ]; then
 fi
 
 echo "using: $FCCMD"
-OUT="$(cd "$ROOT" && FC_CODE_ADDON_DIR="$ROOT" "$FCCMD" tests/freecad/e2e_test.py 2>&1)"
-echo "$OUT"
+
+# Stream through tee rather than capturing into a variable: freecadcmd's
+# stdout is a pipe here, so Python block-buffers it, and a crash mid-run
+# would otherwise discard every line the test had printed — which is how a
+# segfault turns into a bare "exit code 1" with no output at all.
+LOG="$(mktemp -t fc_code_e2e_log.XXXXXX)"
+trap 'rm -f "$LOG"' EXIT
+(cd "$ROOT" && FC_CODE_ADDON_DIR="$ROOT" PYTHONUNBUFFERED=1 \
+    "$FCCMD" tests/freecad/e2e_test.py 2>&1) | tee "$LOG"
+fc_status=${PIPESTATUS[0]}
+
+echo "freecadcmd exit status: $fc_status"
+if [ "$fc_status" -ge 128 ]; then
+  echo "freecadcmd died on signal $((fc_status - 128)) — output above may be truncated" >&2
+fi
 
 # freecadcmd exit codes are unreliable across versions; trust the marker.
-echo "$OUT" | grep -q "E2E RESULT: PASS"
+grep -q "E2E RESULT: PASS" "$LOG"

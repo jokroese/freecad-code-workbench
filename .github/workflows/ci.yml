@@ -54,3 +54,11 @@ jobs:
             python=3.11
       - run: micromamba run -n fc bash tests/freecad/run_e2e.sh
         timeout-minutes: 20
+      # An abnormal exit is most likely resource pressure: the kernel env
+      # pulls both cadquery-ocp variants plus vtk. Say so out loud instead of
+      # leaving the next reader to guess.
+      - if: failure()
+        run: |
+          df -h /
+          free -m
+          sudo dmesg 2>/dev/null | tail -30 || true
