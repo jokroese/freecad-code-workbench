@@ -200,9 +200,15 @@ def main() -> None:
         )
     doc3 = App.newDocument("E2E_CQ")
     cq_obj = make_script_object(doc3, cq_script)
-    check("cadquery script produces correct geometry",
-          abs(cq_obj.Shape.Volume - 1000.0) < 1e-6,
-          f"volume={cq_obj.Shape.Volume:.1f}")
+    try:
+        cq_volume = cq_obj.Shape.Volume
+    except Exception as exc:
+        # A missing shape is this check failing, not the harness breaking —
+        # keep going so the remaining checks still report.
+        check("cadquery script produces correct geometry", False, f"no shape: {exc}")
+    else:
+        check("cadquery script produces correct geometry",
+              abs(cq_volume - 1000.0) < 1e-6, f"volume={cq_volume:.1f}")
 
     # 9. Multiple shown objects arrive as a compound (v0 contract).
     multi_script = os.path.join(tmp, "multi.py")
