@@ -23,6 +23,16 @@ from .rpc import RpcClient, RpcError
 HANDSHAKE_PREFIX = "FC_CODE_KERNEL PORT="
 TOKEN_ENV = "FC_CODE_KERNEL_TOKEN"
 
+# Python version for the kernel's managed environment. The kernel only ever
+# talks JSON-RPC to FreeCAD, so this does NOT need to match FreeCAD's own
+# interpreter — and it deliberately must not BE FreeCAD's interpreter: a venv
+# seeded from a conda/bundled python inherits C extensions (pyexpat, ...)
+# built against that distribution's private shared libraries, which stop
+# resolving inside the kernel process (e.g. conda-forge pyexpat needing
+# XML_SetAllocTrackerActivationThreshold from a newer libexpat than the one
+# the loader finds). uv provisions a standalone CPython instead.
+KERNEL_PYTHON = "3.12"
+
 # FreeCAD exports these into its own process environment (PYTHONHOME points
 # at the .app bundle's Resources). Any subprocess that runs a *different*
 # Python — the kernel venv, uv's build backend — inherits them and dies with
@@ -113,7 +123,13 @@ class KernelManager:
         uv = shutil.which("uv")
         _log(f"provisioning kernel environment at {env_dir} (first run)…")
         if uv:
-            subprocess.run([uv, "venv", env_dir], check=True, env=clean)
+            # only-managed: never seed the venv from FreeCAD's/conda's own
+            # python (see KERNEL_PYTHON above); uv downloads and caches a
+            # standalone CPython on first run.
+            subprocess.run(
+                [uv, "venv", "--python", KERNEL_PYTHON, env_dir], check=True,
+                env={**clean, "UV_PYTHON_PREFERENCE": "only-managed"},
+            )
             pip_prefix = [uv, "pip", "install", "--python", python]
         else:
             # Use *a* system python; FreeCAD's embedded interpreter may not
