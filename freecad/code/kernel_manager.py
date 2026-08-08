@@ -265,11 +265,16 @@ class KernelManager:
         assert self._client is not None
         try:
             return self._client.call("kernel.run", path=path, params=params)
-        except RpcError:
-            raise
-        except Exception:
-            # Connection died (kernel crash) — one restart attempt.
-            _warn("kernel connection lost; restarting…")
+        except Exception as exc:
+            # Server-reported errors (bad params, method-level failure) come
+            # back over a healthy connection — surface them. Everything else,
+            # INCLUDING the connection-class RpcErrors (-32000 "not
+            # connected", -32001 "kernel closed the connection" — a clean EOF
+            # is exactly what an OOM-killed or crashed kernel looks like),
+            # means the kernel is gone: one restart attempt.
+            if isinstance(exc, RpcError) and exc.code not in (-32000, -32001):
+                raise
+            _warn(f"kernel connection lost ({exc}); restarting…")
             self.restart()
             assert self._client is not None
             return self._client.call("kernel.run", path=path, params=params)

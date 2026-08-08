@@ -36,7 +36,7 @@ trap 'rm -f "$LOG" "$VERDICT"' EXIT
 # FreeCAD's progress indicator writes carriage returns, which overwrite our
 # result lines in log viewers that honour them (GitHub Actions does) — the
 # lines are in the stream but unreadable. Fold CR to LF so nothing can hide.
-(cd "$ROOT" && FC_CODE_ADDON_DIR="$ROOT" FC_CODE_E2E_LOG="$VERDICT" PYTHONUNBUFFERED=1 \
+(cd "$ROOT" && FC_CODE_ADDON_DIR="$ROOT" FC_CODE_E2E_LOG="$VERDICT" PYTHONUNBUFFERED=1 PYTHONIOENCODING=utf-8 \
     "$FCCMD" tests/freecad/e2e_test.py 2>&1) | tr '\r' '\n' | tee "$LOG"
 fc_status=${PIPESTATUS[0]}
 
