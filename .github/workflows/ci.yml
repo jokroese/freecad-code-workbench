@@ -44,6 +44,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      # The kernel's OCP wheels link libGL, which the headless runner images
+      # do not ship. Without it every geometry script dies at `import
+      # build123d` and each check fails for a reason that looks nothing like
+      # a missing system library.
+      - run: sudo apt-get update && sudo apt-get install -y libgl1
       - uses: astral-sh/setup-uv@v9.0.0
       - uses: mamba-org/setup-micromamba@v3
         with:
